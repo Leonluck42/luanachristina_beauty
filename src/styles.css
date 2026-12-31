@@ -1,0 +1,55 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Italiana", Georgia, serif;
+  --font-sans: "Figtree", system-ui, sans-serif;
+  --color-paper: #f6f0f2;
+  --color-ink: #3b1530;
+  --color-blush: #f3dde6;
+  --color-wine: #9c2458;
+  --color-wine-deep: #6e163d;
+  --color-mute: #8a6476;
+  --color-line: #e4cfd8;
+  --color-foam: #fffafb;
+}
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  body {
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+  }
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
+}
+
+@layer components {
+  .lash-fan {
+    background:
+      radial-gradient(120% 80% at 50% 120%, transparent 42%, var(--color-ink) 43%, transparent 44%),
+      repeating-conic-gradient(from 200deg at 50% 130%, transparent 0 7deg, var(--color-ink) 7deg 8deg, transparent 8deg 14deg);
+    mask-image: linear-gradient(to top, transparent 8%, black 40%, black 70%, transparent 100%);
+  }
+  .brow-arc {
+    background:
+      radial-gradient(80% 60% at 50% 130%, transparent 58%, var(--color-ink) 59% 62%, transparent 63%);
+  }
+  .glam-wash {
+    background:
+      radial-gradient(circle at 30% 40%, var(--color-blush) 0 18%, transparent 40%),
+      radial-gradient(circle at 70% 55%, var(--color-wine) 0 8%, transparent 28%),
+      linear-gradient(160deg, var(--color-foam), var(--color-blush));
+  }
+}
