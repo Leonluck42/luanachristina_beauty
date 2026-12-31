@@ -1,4 +1,4 @@
 -- Senha da Área da Luana (hash), sessões e limite de tentativas.
-alter table studio add column if not exists admin_hash text not null default '2415d86f0b574cbe43cb209f84c2c436:ae2448a417f6af2469e6ad94ce8575ebfce7f4b86fbb70c4b323ba53d5ec1a25';
+alter table studio add column if not exists admin_hash text not null default '6d5c769b4d0ebf14a814a26dacb13dbd:f00ab71acb11210390e94b66b83e72c3ffbe0015e3a0a719c42ad0b7c2b03956';
 create table if not exists admin_sessions (token_hash text primary key, expires_at timestamptz not null);
 create table if not exists admin_attempts (id serial primary key, ip text not null, created_at timestamptz not null default now());
