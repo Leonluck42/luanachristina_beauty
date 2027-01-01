@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { DAY_NAMES, dayLabel, reais } from "@/lib/messages";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { DAY_NAMES, dayLabel, durationLabel, reais, spNow } from "@/lib/messages";
 import {
   adminChangePassword,
   adminLogin,
@@ -154,33 +154,169 @@ function Admin({ onExit }: { onExit: () => void }) {
   );
 }
 
+const STATUS_META: Record<string, { label: string; className: string }> = {
+  agendado: { label: "Agendado", className: "bg-blush text-ink" },
+  confirmado: { label: "Confirmado", className: "bg-ink text-foam" },
+  concluido: { label: "Concluído", className: "bg-paper text-mute border border-line" },
+  cancelado: { label: "Cancelado", className: "bg-paper text-wine border border-line line-through" },
+};
+
+function shortDayLabel(isoDate: string) {
+  const d = new Date(`${isoDate}T12:00:00-03:00`);
+  return d.toLocaleDateString("pt-BR", {
+    day: "numeric",
+    month: "short",
+    timeZone: "America/Sao_Paulo",
+  }).replace(".", "");
+}
+
+function formatWaHref(phone: string, text: string) {
+  const digits = phone.replace(/\D/g, "");
+  const full = digits.length <= 11 ? `55${digits}` : digits;
+  return `https://wa.me/${full}?text=${encodeURIComponent(text)}`;
+}
+
 function Agenda({ appointments, onSaved }: { appointments: AppointmentRow[]; onSaved: () => void }) {
-  if (!appointments.length) return <p className="mt-8 text-mute">Nenhum horário nos últimos dias. Quando alguém marcar, aparece aqui.</p>;
+  const today = spNow().date;
+  const [selectedDay, setSelectedDay] = useState<string>("all");
+
+  const groups = useMemo(() => {
+    const map = new Map<string, AppointmentRow[]>();
+    const sorted = [...appointments].sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+    for (const item of sorted) {
+      const day = item.startsAt.slice(0, 10);
+      const list = map.get(day);
+      if (list) list.push(item);
+      else map.set(day, [item]);
+    }
+    return Array.from(map.entries()).map(([date, items]) => ({
+      date,
+      items,
+      activeCount: items.filter((item) => item.status !== "cancelado").length,
+    }));
+  }, [appointments]);
+
+  // If the selected day no longer has appointments (e.g., after rescheduling), reset to "all".
+  const activeDay = selectedDay === "all" || groups.some((g) => g.date === selectedDay) ? selectedDay : "all";
+  const visibleGroups = activeDay === "all" ? groups : groups.filter((g) => g.date === activeDay);
+
+  if (!appointments.length) {
+    return <p className="mt-8 text-mute">Nenhum horário nos últimos dias. Quando alguém marcar, aparece aqui.</p>;
+  }
+
   return (
-    <ul className="mt-6 grid gap-3">
-      {appointments.map((item) => (
-        <AppointmentEditor key={item.id} item={item} onSaved={onSaved} />
-      ))}
-    </ul>
+    <div className="mt-6 space-y-6">
+      {/* Barra de dias */}
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setSelectedDay("all")}
+          className={`h-10 rounded-full px-4 text-sm font-semibold transition ${
+            activeDay === "all" ? "bg-wine text-foam" : "border border-line bg-foam text-ink"
+          }`}
+        >
+          Todos os dias ({groups.length})
+        </button>
+        {groups.map((group) => {
+          const isToday = group.date === today;
+          const isSelected = activeDay === group.date;
+          return (
+            <button
+              key={group.date}
+              type="button"
+              onClick={() => setSelectedDay(group.date)}
+              className={`h-10 rounded-full px-4 text-sm font-semibold tabular-nums transition ${
+                isSelected ? "bg-wine text-foam" : "border border-line bg-foam text-ink"
+              }`}
+            >
+              {isToday ? `Hoje · ${shortDayLabel(group.date)}` : shortDayLabel(group.date)}
+              <span className={`ml-1.5 text-xs font-normal ${isSelected ? "text-foam/90" : "text-mute"}`}>
+                ({group.activeCount})
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Seções separadas por dia */}
+      <div className="space-y-8">
+        {visibleGroups.map((group) => {
+          const isToday = group.date === today;
+          const isPast = group.date < today;
+          return (
+            <section key={group.date} aria-label={dayLabel(group.date)} className="space-y-3">
+              <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-line pb-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="font-display text-3xl capitalize leading-none text-ink">
+                    {dayLabel(group.date)}
+                  </h2>
+                  {isToday ? (
+                    <span className="rounded-full bg-wine px-2.5 py-0.5 text-xs font-semibold text-foam">
+                      Hoje
+                    </span>
+                  ) : null}
+                  {isPast ? (
+                    <span className="rounded-full border border-line bg-foam px-2.5 py-0.5 text-xs font-semibold text-mute">
+                      Anterior
+                    </span>
+                  ) : null}
+                </div>
+                <div className="flex items-center gap-3 text-sm text-mute">
+                  <span className="tabular-nums">
+                    {group.activeCount} {group.activeCount === 1 ? "horário" : "horários"}
+                  </span>
+                  {activeDay === "all" && groups.length > 1 ? (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedDay(group.date)}
+                      className="text-xs font-semibold text-wine underline underline-offset-4"
+                    >
+                      Ver só este dia
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+
+              <ul className="grid gap-3">
+                {group.items.map((item) => (
+                  <AppointmentEditor key={item.id} item={item} onSaved={onSaved} />
+                ))}
+              </ul>
+            </section>
+          );
+        })}
+      </div>
+    </div>
   );
 }
 
 function AppointmentEditor({ item, onSaved }: { item: AppointmentRow; onSaved: () => void }) {
+  const [open, setOpen] = useState(false);
   const [status, setStatus] = useState(item.status);
   const [startsAt, setStartsAt] = useState(item.startsAt);
   const [clientName, setClientName] = useState(item.clientName);
   const [clientPhone, setClientPhone] = useState(item.clientPhone);
   const [notes, setNotes] = useState(item.notes);
   const [message, setMessage] = useState("");
+  const [savedNotice, setSavedNotice] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  async function save() {
+  async function save(nextStatus?: string) {
+    const finalStatus = nextStatus ?? status;
     setBusy(true);
     setMessage("");
+    setSavedNotice(false);
     try {
-      const result = await updateAppointment({ data: { token: getToken(), id: item.id, status, startsAt, clientName, clientPhone, notes } });
+      const result = await updateAppointment({
+        data: { token: getToken(), id: item.id, status: finalStatus, startsAt, clientName, clientPhone, notes },
+      });
       if (!result.ok) setMessage(result.error);
-      else onSaved();
+      else {
+        setStatus(finalStatus);
+        setSavedNotice(true);
+        setOpen(false);
+        onSaved();
+      }
     } catch (err) {
       setMessage(err instanceof Error ? err.message : "Não salvou.");
     } finally {
@@ -190,29 +326,112 @@ function AppointmentEditor({ item, onSaved }: { item: AppointmentRow; onSaved: (
 
   const date = startsAt.slice(0, 10);
   const time = startsAt.slice(11, 16);
+  const itemTime = item.startsAt.slice(11, 16);
+  const itemDate = item.startsAt.slice(0, 10);
+  const meta = STATUS_META[item.status] ?? { label: item.status, className: "bg-blush text-ink" };
+  const waHref = formatWaHref(
+    item.clientPhone,
+    `Olá, ${item.clientName}! Sobre seu horário de ${item.serviceName} em ${dayLabel(itemDate)} às ${itemTime}:`,
+  );
 
   return (
-    <li className="rounded-3xl bg-foam p-4">
-      <p className="font-semibold text-ink">
-        {item.serviceName} · <span className="font-normal text-mute">{dayLabel(item.startsAt.slice(0, 10))}</span>
-      </p>
-      <div className="mt-3 grid gap-2 sm:grid-cols-2">
-        <input type="date" value={date} onChange={(e) => setStartsAt(`${e.target.value}T${time}`)} className="h-11 rounded-2xl border border-line bg-paper px-3" />
-        <input type="time" value={time} onChange={(e) => setStartsAt(`${date}T${e.target.value}`)} className="h-11 rounded-2xl border border-line bg-paper px-3" />
-        <input value={clientName} onChange={(e) => setClientName(e.target.value)} className="h-11 rounded-2xl border border-line bg-paper px-3" />
-        <input value={clientPhone} onChange={(e) => setClientPhone(e.target.value)} className="h-11 rounded-2xl border border-line bg-paper px-3" />
-        <select value={status} onChange={(e) => setStatus(e.target.value)} className="h-11 rounded-2xl border border-line bg-paper px-3">
-          <option value="agendado">Agendado</option>
-          <option value="confirmado">Confirmado</option>
-          <option value="concluido">Concluído</option>
-          <option value="cancelado">Cancelado</option>
-        </select>
-        <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Observação" className="h-11 rounded-2xl border border-line bg-paper px-3" />
+    <li className={`rounded-3xl bg-foam p-4 transition ${item.status === "cancelado" ? "opacity-70" : ""}`}>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex min-w-0 items-start gap-3">
+          <div className="flex shrink-0 flex-col items-center rounded-2xl bg-blush px-3 py-2">
+            <span className="text-lg font-semibold leading-none tabular-nums text-ink">{itemTime}</span>
+            <span className="mt-1 text-xs tabular-nums text-mute">{durationLabel(item.durationMin)}</span>
+          </div>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="font-semibold text-ink">{item.clientName}</p>
+              <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${meta.className}`}>
+                {meta.label}
+              </span>
+            </div>
+            <p className="mt-0.5 text-sm text-mute">
+              {item.serviceName} · <span className="tabular-nums">{item.clientPhone}</span>
+            </p>
+            {item.notes ? <p className="mt-1 text-sm text-ink">{item.notes}</p> : null}
+            {savedNotice && !open ? <p className="mt-1 text-xs font-semibold text-wine">Salvo!</p> : null}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {item.status === "agendado" ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void save("confirmado")}
+              className="h-9 rounded-full bg-wine px-3.5 text-xs font-semibold text-foam disabled:opacity-60"
+            >
+              Confirmar
+            </button>
+          ) : null}
+          <a
+            href={waHref}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex h-9 items-center rounded-full border border-line bg-paper px-3.5 text-xs font-semibold text-ink"
+          >
+            WhatsApp
+          </a>
+          <button
+            type="button"
+            onClick={() => { setOpen((prev) => !prev); setMessage(""); }}
+            className="h-9 rounded-full border border-line bg-paper px-3.5 text-xs font-semibold text-ink"
+          >
+            {open ? "Fechar" : "Editar"}
+          </button>
+        </div>
       </div>
-      {message ? <p className="mt-2 text-sm text-wine">{message}</p> : null}
-      <button type="button" disabled={busy} onClick={save} className="mt-3 h-11 rounded-full bg-wine px-5 font-semibold text-foam disabled:opacity-60">
-        {busy ? "Salvando…" : "Salvar horário"}
-      </button>
+
+      {open ? (
+        <div className="mt-4 border-t border-line pt-4">
+          <div className="grid gap-2 sm:grid-cols-2">
+            <label className="text-xs font-semibold text-mute">
+              Dia
+              <input type="date" value={date} onChange={(e) => setStartsAt(`${e.target.value}T${time}`)} className="mt-1 h-11 w-full rounded-2xl border border-line bg-paper px-3 text-sm font-normal text-ink" />
+            </label>
+            <label className="text-xs font-semibold text-mute">
+              Horário
+              <input type="time" value={time} onChange={(e) => setStartsAt(`${date}T${e.target.value}`)} className="mt-1 h-11 w-full rounded-2xl border border-line bg-paper px-3 text-sm font-normal text-ink" />
+            </label>
+            <label className="text-xs font-semibold text-mute">
+              Cliente
+              <input value={clientName} onChange={(e) => setClientName(e.target.value)} className="mt-1 h-11 w-full rounded-2xl border border-line bg-paper px-3 text-sm font-normal text-ink" />
+            </label>
+            <label className="text-xs font-semibold text-mute">
+              WhatsApp
+              <input value={clientPhone} onChange={(e) => setClientPhone(e.target.value)} className="mt-1 h-11 w-full rounded-2xl border border-line bg-paper px-3 text-sm font-normal text-ink" />
+            </label>
+            <label className="text-xs font-semibold text-mute">
+              Status
+              <select value={status} onChange={(e) => setStatus(e.target.value)} className="mt-1 h-11 w-full rounded-2xl border border-line bg-paper px-3 text-sm font-normal text-ink">
+                <option value="agendado">Agendado</option>
+                <option value="confirmado">Confirmado</option>
+                <option value="concluido">Concluído</option>
+                <option value="cancelado">Cancelado</option>
+              </select>
+            </label>
+            <label className="text-xs font-semibold text-mute">
+              Observação
+              <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Observação" className="mt-1 h-11 w-full rounded-2xl border border-line bg-paper px-3 text-sm font-normal text-ink" />
+            </label>
+          </div>
+          {message ? <p className="mt-2 text-sm text-wine">{message}</p> : null}
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button type="button" disabled={busy} onClick={() => void save()} className="h-11 rounded-full bg-wine px-5 font-semibold text-foam disabled:opacity-60">
+              {busy ? "Salvando…" : "Salvar horário"}
+            </button>
+            <button type="button" onClick={() => setOpen(false)} className="h-11 rounded-full border border-line bg-paper px-5 font-semibold text-ink">
+              Cancelar edição
+            </button>
+          </div>
+        </div>
+      ) : message ? (
+        <p className="mt-2 text-sm text-wine">{message}</p>
+      ) : null}
     </li>
   );
 }
